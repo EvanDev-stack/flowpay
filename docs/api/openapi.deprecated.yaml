@@ -1,0 +1,10 @@
+openapi: 3.1.0
+info:
+  title: NusaPay Deprecated API Inventory
+  version: 1.0.0
+  description: |
+    No API operation is marked DEPRECATED by the supplied blueprint or by the current project contract.
+    This intentionally empty inventory prevents proposed or approved operations from being mislabeled.
+x-contract-status: DEPRECATED
+x-deprecated-endpoints: []
+paths: {}

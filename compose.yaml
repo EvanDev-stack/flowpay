@@ -1,0 +1,99 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-flowpay}
+      POSTGRES_USER: ${POSTGRES_USER:-flowpay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the project .env file}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - flowpay-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-flowpay} -d ${POSTGRES_DB:-flowpay}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: migrate
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the postgres service DSN}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: api
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the postgres service DSN}
+      HTTP_ADDR: ":8080"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:?Set PII_ENCRYPTION_KEY in the project .env file}
+      PAYMENT_PROVIDER_MODE: ${PAYMENT_PROVIDER_MODE:-disabled}
+      APP_ENV: ${APP_ENV:-production}
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: worker
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the postgres service DSN}
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:?Set PII_ENCRYPTION_KEY in the project .env file}
+      PAYMENT_PROVIDER_MODE: ${PAYMENT_PROVIDER_MODE:-disabled}
+      APP_ENV: ${APP_ENV:-production}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  webhook-add:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: webhook-add
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the postgres service DSN}
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:?Set PII_ENCRYPTION_KEY in the project .env file}
+      MERCHANT_ID: ${MERCHANT_ID:-}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  provider-event:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: provider-event
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the postgres service DSN}
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:?Set PII_ENCRYPTION_KEY in the project .env file}
+      PROVIDER_NAME: ${PROVIDER_NAME:-}
+      PROVIDER_CALLBACK_SECRET: ${PROVIDER_CALLBACK_SECRET:-}
+      PROVIDER_CALLBACK_TIMESTAMP: ${PROVIDER_CALLBACK_TIMESTAMP:-}
+      PROVIDER_CALLBACK_SIGNATURE: ${PROVIDER_CALLBACK_SIGNATURE:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  flowpay-postgres-data:

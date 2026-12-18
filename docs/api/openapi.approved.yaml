@@ -1,0 +1,119 @@
+openapi: 3.1.0
+info:
+  title: NusaPay Approved Payment API
+  version: 1.0.0
+  description: |
+    APPROVED contract, limited to POST /v1/payments as stated in the supplied blueprint.
+    Dashboard and administrative operations are intentionally excluded; see openapi.proposed.yaml.
+x-contract-status: APPROVED
+servers:
+  - url: https://api.example.invalid
+    description: Illustrative base URL; replace with the Go backend deployment URL.
+paths:
+  /v1/payments:
+    post:
+      operationId: createPayment
+      summary: Create a payment
+      description: |
+        The approved payment operation. The merchant API bearer key is intended for merchant
+        server-to-server use and must not be embedded in the dashboard browser application.
+      x-contract-status: APPROVED
+      security:
+        - merchantBearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A unique key for safe retries; required by the approved contract.
+          schema:
+            type: string
+            minLength: 1
+          example: 92f2ea87-cc5a-45b7-9be0-4eddfc917b10
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+            example:
+              amount: 150000.00
+              currency: IDR
+              payment_method: QRIS
+              customer:
+                id: cust_123
+                email: user@example.com
+              metadata:
+                order_id: ORD-998877
+      responses:
+        '201':
+          description: Payment created with pending status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+              example:
+                id: txn_8f7d6s5f
+                status: PENDING
+                amount: 150000.00
+                provider_action:
+                  type: QR_CODE
+                  value: data:image/png;base64,...
+      x-error-contract: Error response bodies and error codes were not specified in the approved blueprint; confirm them with backend architecture before treating them as approved.
+components:
+  securitySchemes:
+    merchantBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Merchant API key
+  schemas:
+    PaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [amount, currency, payment_method, customer, metadata]
+      properties:
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          description: Monetary amount; the database stores amounts as NUMERIC(19,4).
+        currency:
+          type: string
+          const: IDR
+        payment_method:
+          type: string
+          enum: [QRIS, BANK_TRANSFER, E_WALLET, CREDIT_CARD]
+        customer:
+          type: object
+          additionalProperties: false
+          required: [id, email]
+          properties:
+            id:
+              type: string
+            email:
+              type: string
+              format: email
+        metadata:
+          type: object
+          additionalProperties: true
+    PaymentResponse:
+      type: object
+      additionalProperties: false
+      required: [id, status, amount, provider_action]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          const: PENDING
+        amount:
+          type: number
+        provider_action:
+          type: object
+          additionalProperties: false
+          required: [type, value]
+          properties:
+            type:
+              type: string
+              const: QR_CODE
+            value:
+              type: string
+              description: Provider action payload; the exact encoding depends on the provider response.

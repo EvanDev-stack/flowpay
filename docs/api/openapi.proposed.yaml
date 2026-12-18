@@ -1,0 +1,1766 @@
+openapi: 3.1.0
+info:
+  title: NusaPay Proposed Dashboard API
+  version: 1.0.0
+  description: |
+    PROPOSED contract for public, cookie-session, merchant, and admin dashboard flows.
+    These operations are for backend review only and are not approved or verified against a live Go API.
+x-contract-status: PROPOSED
+servers:
+  - url: https://api.example.invalid
+    description: Illustrative only; configure the actual Go API origin in VITE_API_BASE_URL.
+security:
+  - dashboardSession: []
+paths:
+  /v1/auth/csrf:
+    x-proposal-rationale: A browser-readable CSRF token is needed before cookie-authenticated state changes.
+    get:
+      operationId: getCsrfToken
+      security: []
+      responses:
+        "200":
+          description: Token response; the backend should also establish or refresh the CSRF cookie.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [csrf_token]
+                properties:
+                  csrf_token: { type: string }
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/auth/session:
+    x-proposal-rationale: The dashboard needs the current account, display profile, role, and permissions after reload.
+    get:
+      operationId: getDashboardSession
+      responses:
+        "200":
+          description: Session profile and role claims; backend authorization remains authoritative.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSession"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/auth/login:
+    x-proposal-rationale: Establishes a backend-managed HttpOnly session without exposing a merchant API key to the browser.
+    post:
+      operationId: loginDashboardUser
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "204":
+          description: Session cookie issued with Secure, HttpOnly, and SameSite protections.
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/auth/register:
+    x-proposal-rationale: Supports the requested public merchant registration flow and initial display name.
+    post:
+      operationId: registerDashboardUser
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "202":
+          description: Registration accepted for verification; the exact onboarding/KYC workflow needs backend approval.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/auth/logout:
+    x-proposal-rationale: Revokes the backend-managed session and clears its browser cookie.
+    post:
+      operationId: logoutDashboardUser
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Session revoked and cookie expired.
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/profile:
+    x-proposal-rationale: Persists the requested display name, avatar URL, and preferences separately from authorization roles.
+    get:
+      operationId: getProfile
+      responses:
+        "200":
+          description: The signed-in user's profile only.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        default:
+          $ref: "#/components/responses/ApiError"
+    patch:
+      operationId: updateProfile
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Profile"
+      responses:
+        "200":
+          description: Persisted profile after validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/contact:
+    x-proposal-rationale: Delivers public contact-form submissions to the business rather than silently discarding them.
+    post:
+      operationId: submitContactMessage
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactMessage"
+      responses:
+        "202":
+          description: Message accepted for processing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/merchant/overview:
+    x-proposal-rationale: Supplies merchant dashboard metrics, chart series, and recent transactions from backend records.
+    get:
+      operationId: getMerchantOverview
+      responses:
+        "200": { $ref: "#/components/responses/Overview" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/overview:
+    x-proposal-rationale: Supplies system-wide operational metrics to authorized administrators.
+    get:
+      operationId: getAdminOverview
+      responses:
+        "200": { $ref: "#/components/responses/Overview" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/transactions:
+    x-proposal-rationale: Provides searchable, filterable, paginated transactions for the signed-in merchant.
+    get:
+      operationId: listMerchantTransactions
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/payment-links:
+    x-proposal-rationale: Persists merchant-created payment links and supports their list view.
+    get:
+      operationId: listPaymentLinks
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: createPaymentLink
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "201": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/payment-requests:
+    x-proposal-rationale: Supports merchant-issued payment requests and their paginated status view.
+    get:
+      operationId: listPaymentRequests
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: createPaymentRequest
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "201": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/payment-methods:
+    x-proposal-rationale: Exposes the methods currently enabled for the authenticated merchant.
+    get:
+      operationId: listMerchantPaymentMethods
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/provider-configs:
+    x-proposal-rationale: Reads and updates merchant_provider_configs without returning provider_credentials.
+    get:
+      operationId: listMerchantProviderConfigs
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: createMerchantProviderConfig
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "201": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/api-keys:
+    x-proposal-rationale: Manages merchant key metadata while raw secret values are shown only once by the backend flow, never reread into ordinary lists.
+    get:
+      operationId: listMerchantApiKeys
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: createMerchantApiKey
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateApiKeyRequest" }
+      responses:
+        "201":
+          description: Key created. The secret is returned exactly once (omitted on idempotent replay).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiKeyResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/webhook-events:
+    x-proposal-rationale: Lists delivery attempts and retry state for the webhook_events records.
+    get:
+      operationId: listMerchantWebhookEvents
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/webhook-config:
+    x-proposal-rationale: Updates the merchant's webhook destination without exposing signing secrets.
+    put:
+      operationId: updateMerchantWebhookConfig
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/accounts:
+    x-proposal-rationale: Reads backend account and balance projections without calculating balances in the browser.
+    get:
+      operationId: listMerchantAccounts
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/settlements:
+    x-proposal-rationale: Shows settlement batches and reconciliation status for the merchant.
+    get:
+      operationId: listMerchantSettlements
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+          { $ref: "#/components/parameters/ReconciliationStatus" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/withdrawals:
+    x-proposal-rationale: Persists merchant withdrawal requests and displays their backend lifecycle.
+    get:
+      operationId: listMerchantWithdrawals
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: createMerchantWithdrawal
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "201": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/reports:
+    x-proposal-rationale: Exposes backend-generated report metadata and avoids browser-side financial reconciliation.
+    get:
+      operationId: listMerchantReports
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: createMerchantReportExport
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateReportRequest" }
+      responses:
+        "202":
+          description: Export job queued (status QUEUED, then PROCESSING, then READY).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportJobResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/team:
+    x-proposal-rationale: Allows authorized merchant administrators to review and invite team members.
+    get:
+      operationId: listMerchantTeamMembers
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: inviteMerchantTeamMember
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InviteTeamMemberRequest" }
+      responses:
+        "201": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/settings:
+    x-proposal-rationale: Supplies merchant settings that are not personal profile fields and need backend persistence.
+    get:
+      operationId: listMerchantSettings
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    put:
+      operationId: updateMerchantSettings
+      parameters:
+        [{ $ref: "#/components/parameters/CsrfToken" }, { $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/merchants:
+    x-proposal-rationale: Supports administrative onboarding and merchant review over the merchants table.
+    get:
+      operationId: listAdminMerchants
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: createAdminMerchant
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "201": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/transactions:
+    x-proposal-rationale: Provides authorized cross-merchant transaction monitoring with server-side filters and pagination.
+    get:
+      operationId: listAdminTransactions
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/provider-configs:
+    x-proposal-rationale: Gives operators an audit-safe provider configuration view without provider_credentials.
+    get:
+      operationId: listAdminProviderConfigs
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/fees:
+    x-proposal-rationale: Persists platform fee rules and provides a reviewable administrative list.
+    get:
+      operationId: listAdminFees
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: createAdminFee
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "201": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/settlements:
+    x-proposal-rationale: Lets operators monitor settlement batches and reconciliation outcomes.
+    get:
+      operationId: listAdminSettlements
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+          { $ref: "#/components/parameters/ReconciliationStatus" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/withdrawals:
+    x-proposal-rationale: Supports an auditable administrative queue for withdrawal approval decisions.
+    get:
+      operationId: listAdminWithdrawals
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/users:
+    x-proposal-rationale: Supports administrative user management while keeping user profile fields separate from role assignments.
+    get:
+      operationId: listAdminUsers
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    post:
+      operationId: createAdminUser
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "201": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/roles:
+    x-proposal-rationale: Reads backend-managed role and permission assignments so access policy is not hardcoded as production truth in the browser.
+    get:
+      operationId: listAdminRoles
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/system-logs:
+    x-proposal-rationale: Gives authorized operators a searchable operational event view.
+    get:
+      operationId: listAdminSystemLogs
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/audit-logs:
+    x-proposal-rationale: Exposes audit_logs using server-enforced access controls and server-side pagination.
+    get:
+      operationId: listAdminAuditLogs
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/configuration:
+    x-proposal-rationale: Supports controlled reading of system configuration without returning private secrets; PUT batch-saves approved keys and rejects unknown keys.
+    get:
+      operationId: listAdminConfiguration
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+    put:
+      operationId: updateConfiguration
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/security-events:
+    x-proposal-rationale: Centralizes security monitoring records for the operations console.
+    get:
+      operationId: listAdminSecurityEvents
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/api-keys/{id}/revoke:
+    x-proposal-rationale: Lets a merchant revoke a compromised key immediately; revocation must be irreversible and audited.
+    post:
+      operationId: revokeMerchantApiKey
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      responses:
+        "200":
+          description: Key revoked. 409 ALREADY_REVOKED if it was already revoked.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiKeyResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/api-keys/{id}/rotate:
+    x-proposal-rationale: Issues a replacement key and expires the old one after an optional grace period; the new secret is returned once.
+    post:
+      operationId: rotateMerchantApiKey
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RotateApiKeyRequest" }
+      responses:
+        "200":
+          description: New key issued (secret shown once; omitted on idempotent replay). 409 KEY_NOT_ACTIVE if the key is not active.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RotateApiKeyResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/provider-configs/{id}:
+    x-proposal-rationale: Lets a merchant enable, disable and weight its own providers; credentials are never returned.
+    patch:
+      operationId: updateMerchantProviderConfig
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MerchantProviderUpdate" }
+      responses:
+        "200":
+          description: Updated provider. 422 WEIGHT_REQUIRED, 409 LAST_ACTIVE_PROVIDER.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/settlements/{id}:
+    x-proposal-rationale: Settlement detail with backend-computed reconciliation figures and items.
+    get:
+      operationId: getMerchantSettlement
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200":
+          description: Settlement detail for the signed-in merchant only.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettlementDetailResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/permissions:
+    x-proposal-rationale: Permission catalog so the UI can render role and permission editors without hardcoding keys.
+    get:
+      operationId: getMerchantPermissionCatalog
+      responses:
+        "200":
+          description: Roles and assignable permissions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MerchantPermissionCatalog" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/team/{id}:
+    x-proposal-rationale: Updates a team member's role, permissions or status, or removes the member; the backend refuses owner, self and privilege-escalation changes.
+    patch:
+      operationId: updateMerchantTeamMember
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateTeamMemberRequest" }
+      responses:
+        "200":
+          description: Updated member. 403 OWNER_PROTECTED / SELF_MODIFICATION_FORBIDDEN / PRIVILEGE_ESCALATION, 409 INVITATION_PENDING, 422 UNKNOWN_PERMISSION.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamMemberResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+    delete:
+      operationId: removeMerchantTeamMember
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      responses:
+        "204": { description: Member removed. }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/reports/{id}/download:
+    x-proposal-rationale: Downloads a finished export; the file is produced by the backend.
+    get:
+      operationId: downloadMerchantReport
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200":
+          description: CSV file with Content-Disposition. 409 REPORT_NOT_READY while the job is unfinished.
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/provider-configs/{id}:
+    x-proposal-rationale: Lets an operator enable or disable a provider configuration.
+    patch:
+      operationId: updateAdminProviderConfig
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminProviderUpdate" }
+      responses:
+        "200":
+          description: Updated provider.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/settlements/{id}:
+    x-proposal-rationale: Settlement detail for operators, including reconciliation figures and resolution.
+    get:
+      operationId: getAdminSettlement
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200":
+          description: Settlement detail.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettlementDetailResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/settlements/{id}/reconcile:
+    x-proposal-rationale: Runs or repeats provider reconciliation; the backend owns all arithmetic.
+    post:
+      operationId: reconcileAdminSettlement
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      responses:
+        "200":
+          description: Reconciliation executed. 409 ALREADY_MATCHED / ALREADY_RESOLVED.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettlementDetailResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/settlements/{id}/resolve:
+    x-proposal-rationale: Records a documented resolution for a settlement in DISCREPANCY.
+    post:
+      operationId: resolveAdminSettlement
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResolveSettlementRequest" }
+      responses:
+        "200":
+          description: Discrepancy resolved. 409 NOT_IN_DISCREPANCY.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettlementDetailResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/withdrawals/{id}:
+    x-proposal-rationale: Withdrawal detail with risk flags and decision timeline.
+    get:
+      operationId: getAdminWithdrawal
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200":
+          description: Withdrawal detail.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WithdrawalDetailResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/withdrawals/{id}/approve:
+    x-proposal-rationale: Approves a pending withdrawal; must be idempotent and audited.
+    post:
+      operationId: approveAdminWithdrawal
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApproveWithdrawalRequest" }
+      responses:
+        "200":
+          description: Approved. 409 INVALID_STATE unless PENDING_APPROVAL.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WithdrawalDetailResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/withdrawals/{id}/reject:
+    x-proposal-rationale: Rejects a pending withdrawal with a mandatory reason.
+    post:
+      operationId: rejectAdminWithdrawal
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RejectWithdrawalRequest" }
+      responses:
+        "200":
+          description: Rejected. 409 INVALID_STATE unless PENDING_APPROVAL.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WithdrawalDetailResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/permissions:
+    x-proposal-rationale: Permission catalog for the admin role editor.
+    get:
+      operationId: getAdminPermissionCatalog
+      responses:
+        "200":
+          description: Assignable admin permissions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminPermissionCatalog" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/roles/{id}:
+    x-proposal-rationale: Edits the permissions of a non-system role; system roles are immutable.
+    patch:
+      operationId: updateAdminRole
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAdminRoleRequest" }
+      responses:
+        "200":
+          description: Updated role. 403 SYSTEM_ROLE_IMMUTABLE / PRIVILEGE_ESCALATION, 422 UNKNOWN_PERMISSION.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminRoleResponse" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/events/stream:
+    x-proposal-rationale: Server-Sent Events for live dashboard updates. NOT enabled in the client until this contract is approved.
+    get:
+      operationId: streamDashboardEvents
+      responses:
+        "200":
+          description: text/event-stream. Each event has a type (transaction.updated, settlement.updated, withdrawal.updated, report.updated) and a JSON data payload that contains identifiers only; the client then refetches through the normal, permission-checked endpoints.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/ApiError" }
+
+  # Stage 2 specialized workflows (all PROPOSED; SIMULATED frontend contract only)
+  /v1/transactions/{id}:
+    x-proposal-rationale: Merchant transaction detail drawer with amount, method, fee and failure reason.
+    get:
+      operationId: getMerchantTransaction
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200":
+          description: Transaction detail; 404 when it belongs to another merchant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/transactions/{id}:
+    x-proposal-rationale: Cross-merchant transaction detail for monitoring.
+    get:
+      operationId: getAdminTransaction
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200":
+          description: Transaction detail.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/payment-links/{id}:
+    x-proposal-rationale: Payment link detail used by the drawer (status, usage, expiry).
+    get:
+      operationId: getPaymentLink
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/payment-links/{id}/cancel:
+    x-proposal-rationale: Cancels an unpublished or active link; idempotent because the user may retry after a network failure.
+    post:
+      operationId: cancelPaymentLink
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      responses:
+        "200":
+          description: Link cancelled. 409 INVALID_STATE when already paid/cancelled.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/payment-requests/{id}:
+    x-proposal-rationale: Payment request detail drawer.
+    get:
+      operationId: getPaymentRequest
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/payment-requests/{id}/cancel:
+    x-proposal-rationale: Cancels a pending or overdue request; idempotent retries must not duplicate the effect.
+    post:
+      operationId: cancelPaymentRequest
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      responses:
+        "200":
+          description: Request cancelled. 409 INVALID_STATE when already paid/cancelled.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/payment-methods/{id}:
+    x-proposal-rationale: Read-only payment method capability detail; no credential or live routing change.
+    get:
+      operationId: getPaymentMethod
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/ledger:
+    x-proposal-rationale: Read-only movement history behind the balance page; figures are backend-reported only.
+    get:
+      operationId: listMerchantLedger
+      parameters:
+        [
+          { $ref: "#/components/parameters/Page" },
+          { $ref: "#/components/parameters/PageSize" },
+          { $ref: "#/components/parameters/Search" },
+          { $ref: "#/components/parameters/Status" },
+        ]
+      responses:
+        "200": { $ref: "#/components/responses/RecordList" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/accounts/{id}:
+    x-proposal-rationale: Balance account detail (available vs pending); no browser-computed totals.
+    get:
+      operationId: getMerchantAccount
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/webhook-events/{id}:
+    x-proposal-rationale: Delivery attempt detail for the webhook monitor drawer.
+    get:
+      operationId: getWebhookEvent
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/merchant/webhook-events/{id}/retry:
+    x-proposal-rationale: Re-delivers a failed event; idempotent so retried clicks do not queue duplicate deliveries.
+    post:
+      operationId: retryWebhookEvent
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      responses:
+        "200":
+          description: Re-delivery accepted. 409 when the event is not FAILED.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/merchants/{id}:
+    x-proposal-rationale: Merchant detail drawer for the admin review queue.
+    get:
+      operationId: getAdminMerchant
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/merchants/{id}/suspend:
+    x-proposal-rationale: Suspends an active merchant; audited and idempotent.
+    post:
+      operationId: suspendMerchant
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      responses:
+        "200":
+          description: Merchant suspended. 409 INVALID_STATE unless ACTIVE.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/merchants/{id}/activate:
+    x-proposal-rationale: Reactivates a suspended or pending merchant; audited and idempotent.
+    post:
+      operationId: activateMerchant
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      responses:
+        "200":
+          description: Merchant activated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/fees/{id}:
+    x-proposal-rationale: Fee rule detail and rate/status editor for the fee management page.
+    get:
+      operationId: getFeeRule
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+    patch:
+      operationId: updateFeeRule
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }, { $ref: "#/components/parameters/ResourceId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "200":
+          description: Fee rule updated; 422 when the rate is outside 0–100.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/users/{id}:
+    x-proposal-rationale: Admin user detail drawer and status/role editor.
+    get:
+      operationId: getAdminUser
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+    patch:
+      operationId: updateAdminUser
+      parameters: [{ $ref: "#/components/parameters/CsrfToken" }, { $ref: "#/components/parameters/ResourceId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "200":
+          description: User status or role updated; 403 when the actor targets their own account.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/audit-logs/{id}:
+    x-proposal-rationale: Audit entry detail with actor, action, target and before/after payload.
+    get:
+      operationId: getAuditLog
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/security-events/{id}:
+    x-proposal-rationale: Security event detail drawer.
+    get:
+      operationId: getSecurityEvent
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/security-events/{id}/acknowledge:
+    x-proposal-rationale: Marks an open event as handled; idempotent and restricted to the manage permission.
+    post:
+      operationId: acknowledgeSecurityEvent
+      parameters:
+        [
+          { $ref: "#/components/parameters/CsrfToken" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+          { $ref: "#/components/parameters/ResourceId" },
+        ]
+      responses:
+        "200":
+          description: Event acknowledged. 409 when not OPEN.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        default: { $ref: "#/components/responses/ApiError" }
+  /v1/admin/system-logs/{id}:
+    x-proposal-rationale: System log detail with level, service, trace id and metadata.
+    get:
+      operationId: getSystemLog
+      parameters: [{ $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { $ref: "#/components/responses/RecordAccepted" }
+        default: { $ref: "#/components/responses/ApiError" }
+components:
+  securitySchemes:
+    dashboardSession:
+      type: apiKey
+      in: cookie
+      name: session
+      description: Proposed backend-issued HttpOnly; Secure; SameSite session cookie. Exact cookie name and attributes require backend approval.
+  parameters:
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string }
+    Page:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+    Search:
+      name: search
+      in: query
+      required: false
+      schema: { type: string }
+    Status:
+      name: status
+      in: query
+      required: false
+      schema: { type: string }
+    ReconciliationStatus:
+      name: reconciliation_status
+      in: query
+      required: false
+      schema: { type: string, enum: [PENDING, MATCHED, DISCREPANCY, RESOLVED] }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique key per user intent. A replay with the same key must return the original result without repeating the effect (header Idempotent-Replay is true).
+      schema: { type: string, minLength: 1 }
+    ResourceId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  schemas:
+    Profile:
+      type: object
+      additionalProperties: false
+      required: [display_name, avatar_url, preferences]
+      properties:
+        display_name: { type: string }
+        avatar_url: { type: [string, "null"], format: uri }
+        preferences: { type: object, additionalProperties: true }
+    DashboardSession:
+      type: object
+      additionalProperties: false
+      required: [user_id, email, profile, role, permissions]
+      properties:
+        user_id: { type: string }
+        merchant_id: { type: string }
+        email: { type: string, format: email }
+        profile: { $ref: "#/components/schemas/Profile" }
+        role: { type: string, enum: [merchant, admin] }
+        permissions: { type: array, items: { type: string } }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, writeOnly: true }
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, display_name]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 12, writeOnly: true }
+        display_name: { type: string, minLength: 2 }
+    ContactMessage:
+      type: object
+      additionalProperties: false
+      required: [name, email, message]
+      properties:
+        name: { type: string, minLength: 2 }
+        email: { type: string, format: email }
+        message: { type: string, minLength: 12 }
+    RecordInput:
+      type: object
+      additionalProperties: true
+      description: Proposed resource-specific payload; finalize required fields with backend owners per operation.
+    Record:
+      type: object
+      additionalProperties: true
+      description: Resource record; sensitive credentials and raw API key values must be excluded by the backend.
+    PaginationMeta:
+      type: object
+      additionalProperties: false
+      required: [page, page_size, total, total_pages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+        total_pages: { type: integer, minimum: 0 }
+    RecordList:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Record" } }
+        meta: { $ref: "#/components/schemas/PaginationMeta" }
+    Overview:
+      type: object
+      additionalProperties: false
+      required: [metrics, series, recent_transactions]
+      properties:
+        metrics:
+          type: array
+          items:
+            type: object
+            required: [key, label, value]
+            properties:
+              key: { type: string }
+              label: { type: string }
+              value: { type: number }
+              change_percent: { type: number }
+        series:
+          type: array
+          items:
+            type: object
+            required: [label, value]
+            properties:
+              label: { type: string }
+              value: { type: number }
+        recent_transactions: { type: array, items: { $ref: "#/components/schemas/Record" } }
+    MessageResponse:
+      type: object
+      properties:
+        message: { type: string }
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        request_id: { type: string }
+    ApiKey:
+      type: object
+      required: [id, name, key_prefix, status, created_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        key_prefix: { type: string, description: Non-secret display prefix only. }
+        status: { type: string, enum: [ACTIVE, EXPIRING, REVOKED] }
+        created_at: { type: string }
+        last_used_at: { type: [string, "null"] }
+        expires_at: { type: [string, "null"] }
+        revoked_at: { type: [string, "null"] }
+        secret:
+          {
+            type: string,
+            description: Present only in the create and rotate response,
+            exactly once; never stored or listed.,
+          }
+    ApiKeyResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/ApiKey" }
+        message: { type: string }
+    RotateApiKeyResponse:
+      type: object
+      required: [data, previous_key]
+      properties:
+        data: { $ref: "#/components/schemas/ApiKey" }
+        previous_key: { $ref: "#/components/schemas/ApiKey" }
+        message: { type: string }
+    CreateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 3, maxLength: 64 }
+    RotateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [grace_period_hours]
+      properties:
+        grace_period_hours: { type: integer, minimum: 0, maximum: 168 }
+    WithdrawalDetail:
+      type: object
+      required:
+        [
+          id,
+          merchant_id,
+          amount,
+          fee,
+          net_amount,
+          currency,
+          status,
+          bank_name,
+          bank_account_masked,
+          requested_by,
+          requested_at,
+          available_balance,
+          risk_flags,
+          timeline,
+        ]
+      properties:
+        id: { type: string }
+        merchant_id: { type: string }
+        merchant_name: { type: string }
+        amount: { type: number }
+        fee: { type: number }
+        net_amount: { type: number }
+        currency: { type: string }
+        status:
+          {
+            type: string,
+            enum: [PENDING_APPROVAL, APPROVED, REJECTED, PROCESSING, COMPLETED, FAILED],
+          }
+        bank_name: { type: string }
+        bank_account_masked: { type: string }
+        requested_by: { type: string }
+        requested_at: { type: string }
+        decided_at: { type: [string, "null"] }
+        decided_by: { type: [string, "null"] }
+        decision_note: { type: [string, "null"] }
+        available_balance: { type: number }
+        risk_flags: { type: array, items: { type: string } }
+        timeline:
+          type: array
+          items:
+            type: object
+            required: [status, at, actor]
+            properties:
+              status: { type: string }
+              at: { type: string }
+              actor: { type: string }
+              note: { type: string }
+    WithdrawalDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/WithdrawalDetail" }
+        message: { type: string }
+    ApproveWithdrawalRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note: { type: string, maxLength: 500 }
+    RejectWithdrawalRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500 }
+    SettlementDetail:
+      type: object
+      required:
+        [
+          id,
+          merchant_id,
+          period_start,
+          period_end,
+          currency,
+          gross_amount,
+          fee_amount,
+          net_amount,
+          transaction_count,
+          status,
+          reconciliation_status,
+          reconciliation,
+          items,
+        ]
+      properties:
+        id: { type: string }
+        merchant_id: { type: string }
+        merchant_name: { type: string }
+        period_start: { type: string }
+        period_end: { type: string }
+        currency: { type: string }
+        gross_amount: { type: number }
+        fee_amount: { type: number }
+        net_amount: { type: number }
+        transaction_count: { type: integer }
+        status: { type: string, enum: [PENDING, PROCESSING, SETTLED, FAILED] }
+        reconciliation_status: { type: string, enum: [PENDING, MATCHED, DISCREPANCY, RESOLVED] }
+        settled_at: { type: [string, "null"] }
+        reconciliation:
+          type: object
+          required: [expected_amount, provider_reported_amount, difference, last_checked_at]
+          description: All figures are computed by the backend; the browser never recomputes them.
+          properties:
+            expected_amount: { type: number }
+            provider_reported_amount: { type: [number, "null"] }
+            difference: { type: [number, "null"] }
+            last_checked_at: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              [transaction_id, amount, fee, net_amount, provider_reference, reconciliation_status]
+            properties:
+              transaction_id: { type: string }
+              amount: { type: number }
+              fee: { type: number }
+              net_amount: { type: number }
+              provider_reference: { type: string }
+              reconciliation_status:
+                { type: string, enum: [PENDING, MATCHED, DISCREPANCY, RESOLVED] }
+        resolution:
+          type: [object, "null"]
+          properties:
+            note: { type: string }
+            resolved_by: { type: string }
+            resolved_at: { type: string }
+    SettlementDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/SettlementDetail" }
+        message: { type: string }
+    ResolveSettlementRequest:
+      type: object
+      additionalProperties: false
+      required: [note]
+      properties:
+        note: { type: string, minLength: 10, maxLength: 1000 }
+    Provider:
+      type: object
+      required:
+        [
+          id,
+          merchant_id,
+          provider_code,
+          display_name,
+          status,
+          routing_weight,
+          payment_methods,
+          health_status,
+          health_checked_at,
+          updated_at,
+        ]
+      description: Never contains provider credentials.
+      properties:
+        id: { type: string }
+        merchant_id: { type: string }
+        provider_code: { type: string }
+        display_name: { type: string }
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+        routing_weight: { type: integer, minimum: 0, maximum: 100 }
+        payment_methods: { type: array, items: { type: string } }
+        health_status: { type: string, enum: [HEALTHY, DEGRADED, DOWN] }
+        health_checked_at: { type: string }
+        updated_at: { type: string }
+    ProviderResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/Provider" }
+        message: { type: string }
+    MerchantProviderUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+        routing_weight: { type: integer, minimum: 0, maximum: 100 }
+    AdminProviderUpdate:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+    PermissionDescriptor:
+      type: object
+      required: [key, label, group, description]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        group: { type: string }
+        description: { type: string }
+    MerchantPermissionCatalog:
+      type: object
+      required: [roles, permissions]
+      properties:
+        roles:
+          type: array
+          items:
+            type: object
+            required: [key, label, permissions]
+            properties:
+              key: { type: string, enum: [OWNER, FINANCE, DEVELOPER, VIEWER] }
+              label: { type: string }
+              permissions: { type: array, items: { type: string } }
+        permissions: { type: array, items: { $ref: "#/components/schemas/PermissionDescriptor" } }
+    AdminPermissionCatalog:
+      type: object
+      required: [permissions]
+      properties:
+        permissions: { type: array, items: { $ref: "#/components/schemas/PermissionDescriptor" } }
+    TeamMember:
+      type: object
+      required: [id, email, display_name, role, status, permissions]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        display_name: { type: [string, "null"] }
+        role: { type: string, enum: [OWNER, FINANCE, DEVELOPER, VIEWER] }
+        status: { type: string, enum: [ACTIVE, INVITED, SUSPENDED] }
+        permissions: { type: array, items: { type: string } }
+        last_active_at: { type: [string, "null"] }
+    TeamMemberResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/TeamMember" }
+        message: { type: string }
+    InviteTeamMemberRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        role: { type: string, enum: [FINANCE, DEVELOPER, VIEWER] }
+    UpdateTeamMemberRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        role: { type: string, enum: [FINANCE, DEVELOPER, VIEWER] }
+        permissions: { type: array, items: { type: string } }
+        status: { type: string, enum: [ACTIVE, SUSPENDED] }
+    AdminRole:
+      type: object
+      required: [id, key, label, permissions, user_count, is_system]
+      properties:
+        id: { type: string }
+        key: { type: string }
+        label: { type: string }
+        permissions: { type: array, items: { type: string } }
+        user_count: { type: integer }
+        is_system: { type: boolean }
+    AdminRoleResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/AdminRole" }
+        message: { type: string }
+    UpdateAdminRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [permissions]
+      properties:
+        permissions: { type: array, items: { type: string } }
+    ReportJob:
+      type: object
+      required: [id, report_type, format, status, period_start, period_end, requested_at]
+      properties:
+        id: { type: string }
+        report_type: { type: string, enum: [TRANSACTIONS, SETTLEMENTS, BALANCE] }
+        format: { type: string, enum: [CSV] }
+        status: { type: string, enum: [QUEUED, PROCESSING, READY, FAILED, EXPIRED] }
+        period_start: { type: string, format: date }
+        period_end: { type: string, format: date }
+        requested_at: { type: string }
+        completed_at: { type: [string, "null"] }
+        expires_at: { type: [string, "null"] }
+        row_count: { type: [integer, "null"] }
+    ReportJobResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/ReportJob" }
+        message: { type: string }
+    CreateReportRequest:
+      type: object
+      additionalProperties: false
+      required: [report_type, format, period_start, period_end]
+      description: period_start <= period_end, not in the future, at most 366 days. The backend must re-validate.
+      properties:
+        report_type: { type: string, enum: [TRANSACTIONS, SETTLEMENTS, BALANCE] }
+        format: { type: string, enum: [CSV] }
+        period_start: { type: string, format: date }
+        period_end: { type: string, format: date }
+  responses:
+    ApiError:
+      description: Proposed standardized error envelope; status and error-code mapping require backend agreement.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    RecordList:
+      description: Paginated list returned by the Go API.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/RecordList" }
+    Overview:
+      description: Dashboard aggregates calculated by the Go API.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Overview" }
+    RecordAccepted:
+      description: Resource mutation accepted by the Go API.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/Record" }
+              message: { type: string }
+    ApiErrorList:
+      description: Proposed error response; exact status codes and codes must be reviewed.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+x-pagination-and-filters:
+  - $ref: "#/components/parameters/Page"
+  - $ref: "#/components/parameters/PageSize"
+  - $ref: "#/components/parameters/Search"
+  - $ref: "#/components/parameters/Status"
